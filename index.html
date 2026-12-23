@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>潜水艦ルートプランナー</title>
+<meta name="description" content="FF14の潜水艦のランク・パーツ・解放した海域から、目的に合う航路とおすすめパーツを計算する非公式ツール">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: 航海図の机。潜水艦 → 海域（海図のチップ）→ 目的 → ルート候補の表 → おすすめパーツ */
+:root {
+  --bg: #eef0f3;
+  --surface: #f9fafb;
+  --line: #cfd5dd;
+  --fg: #1c2330;
+  --muted: #5b6575;
+  --accent: #1f6f7a;      /* エーテライト色（姉妹サイトと共通） */
+  --accent-soft: #d6eaec;
+  --sea: #24557f;         /* 海図の深い青：探索済み */
+  --sea-soft: #dbe6f1;
+  --brass: #9a6b1f;
+  --brass-soft: #f1e6d2;
+  --warn: #b3412e;
+  --warn-soft: #f6dfda;
+  --ok: #2f7a4a;
+  --font-display: "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", serif;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius: 6px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12161d; --surface: #1a2029; --line: #2e3744; --fg: #e3e7ee; --muted: #9aa5b5;
+  --accent: #5bb8c4; --accent-soft: #1d3a40; --sea: #7fb0e0; --sea-soft: #1c2c3f; --brass: #d9a54c; --brass-soft: #3a2f1c;
+  --warn: #ec7a64; --warn-soft: #3d2420; --ok: #6cc28c; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12161d; --surface: #1a2029; --line: #2e3744; --fg: #e3e7ee; --muted: #9aa5b5;
+  --accent: #5bb8c4; --accent-soft: #1d3a40; --sea: #7fb0e0; --sea-soft: #1c2c3f; --brass: #d9a54c; --brass-soft: #3a2f1c;
+  --warn: #ec7a64; --warn-soft: #3d2420; --ok: #6cc28c; color-scheme: dark }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.6; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 24px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 28px; }
+.wrap > * { min-width: 0; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.5rem, 4vw, 2.1rem); font-weight: 800; letter-spacing: .02em; }
+h2 { font-size: 1.25rem; font-weight: 600; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+h2 small, h3 small { font-family: var(--font-body); font-size: .8rem; color: var(--muted); font-weight: 400; }
+h3 { font-size: 1rem; font-weight: 600; }
+a { color: var(--accent); }
+.sub { color: var(--muted); margin: 4px 0 0; max-width: 62ch; }
+.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel > * { min-width: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: grid; gap: 14px; min-width: 0; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field > span { font-size: .78rem; color: var(--muted); letter-spacing: .04em; }
+.field input, .field select { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+.btn { padding: 7px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 700; }
+.btn.small { padding: 3px 10px; font-size: .85rem; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.status { font-size: .9rem; color: var(--muted); margin: 0; min-height: 1.5em; }
+.status.error { color: var(--warn); }
+.note { font-size: .85rem; color: var(--muted); margin: 0; }
+.warn { color: var(--warn); }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); }
+.tabs button { border: 1px solid transparent; border-bottom: 0; background: none; padding: 6px 14px; border-radius: var(--radius) var(--radius) 0 0; cursor: pointer; color: var(--muted); }
+.tabs button[aria-selected=true] { background: var(--bg); border-color: var(--line); color: var(--fg); font-weight: 700; margin-bottom: -1px; }
+
+/* 潜水艦 */
+.sub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 0; }
+.stats div { background: var(--bg); border-radius: var(--radius); padding: 6px 10px; }
+.stats dt { font-size: .72rem; color: var(--muted); letter-spacing: .04em; }
+.stats dd { margin: 0; font-family: var(--font-data); font-size: 1.1rem; }
+.stats .over dd { color: var(--warn); }
+
+/* 海域 */
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .82rem; color: var(--muted); align-items: center; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; border: 1px solid var(--line); }
+.legend .l-open { background: var(--accent-soft); border-color: var(--accent); }
+.legend .l-done { background: var(--sea); border-color: var(--sea); }
+.sectors { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.sector { display: grid; grid-template-columns: 2.2em 1fr; gap: 2px 8px; text-align: left; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--bg); cursor: pointer; min-width: 0; }
+.sector .loc { grid-row: span 2; font-family: var(--font-data); font-weight: 500; font-size: 1.05rem; align-self: center; text-align: center; }
+.sector .nm { font-size: .85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sector .mt { font-size: .7rem; color: var(--muted); font-family: var(--font-data); }
+.sector[data-state="1"] { background: var(--accent-soft); border-color: var(--accent); }
+.sector[data-state="2"] { background: var(--sea); border-color: var(--sea); color: var(--surface); }
+.sector[data-state="2"] .mt { color: var(--surface); opacity: .8; }
+.sector.locked { opacity: .45; cursor: not-allowed; }
+.sector.pick { outline: 2px solid var(--brass); outline-offset: 1px; }
+
+/* 目的 */
+.goal { display: flex; flex-wrap: wrap; gap: 6px; }
+.goal label { display: flex; gap: 6px; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); cursor: pointer; }
+.goal label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.cond { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px 14px; }
+
+/* 表 */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: .88rem; }
+th, td { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+th { font-size: .72rem; letter-spacing: .06em; color: var(--muted); font-weight: 500; background: var(--bg); }
+td.r, th.r { text-align: right; }
+tr:last-child td { border-bottom: 0; }
+tbody tr.sel td { background: var(--brass-soft); }
+tbody tr[data-i] { cursor: pointer; }
+tbody tr[data-i]:hover td { background: var(--accent-soft); }
+.route { font-family: var(--font-data); font-weight: 500; letter-spacing: .04em; }
+.tag { font-size: .72rem; padding: 0 6px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); }
+.empty { color: var(--muted); font-size: .9rem; }
+.detail { display: grid; gap: 10px; }
+.better { color: var(--ok); font-weight: 700; }
+footer { font-size: .8rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 4px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>潜水艦ルートプランナー</h1>
+    <p class="sub">潜水艦のランク・パーツと解放した海域を入れると、目的に合う航路と、替えると速くなるパーツを計算します。</p>
+    <p class="status" id="loadStatus" role="status" aria-live="polite">データを読み込んでいます…</p>
+  </header>
+
+  <!-- 1. 潜水艦 -->
+  <section class="panel" aria-labelledby="subTitle">
+    <h2 id="subTitle">1. 潜水艦 <small>4隻まで保存できます</small></h2>
+    <div class="tabs" role="tablist" id="subTabs"></div>
+    <div class="sub-grid">
+      <label class="field"><span>名前</span><input id="subName" type="text" maxlength="20"></label>
+      <label class="field"><span>ランク（1〜145）</span><input id="subRank" type="number" min="1" max="145" inputmode="numeric"></label>
+      <label class="field"><span>今の経験値</span><input id="subExp" type="number" min="0" inputmode="numeric" placeholder="0"></label>
+    </div>
+    <div class="sub-grid" id="partSelects"></div>
+    <dl class="stats" id="subStats"></dl>
+  </section>
+
+  <!-- 2. 海域 -->
+  <section class="panel" aria-labelledby="secTitle">
+    <h2 id="secTitle">2. 海域 <small>押すたびに「未解放 → 行ける → 探索済み」と切り替わります（FC共通）</small></h2>
+    <div class="tabs" role="tablist" id="mapTabs"></div>
+    <div class="legend">
+      <span><i></i>未解放</span><span><i class="l-open"></i>行ける（未探索）</span><span><i class="l-done"></i>探索済み</span>
+      <span>数字は 必要ランク・探索距離・経験値</span>
+    </div>
+    <div class="sectors" id="sectors"></div>
+    <div class="row">
+      <button class="btn small" type="button" id="markAllDone">この海をすべて探索済みにする</button>
+      <button class="btn small" type="button" id="markReset">この海をすべて未解放に戻す</button>
+    </div>
+  </section>
+
+  <!-- 3. 目的 -->
+  <section class="panel" aria-labelledby="goalTitle">
+    <h2 id="goalTitle">3. 目的</h2>
+    <div class="goal" role="radiogroup" aria-label="目的">
+      <label><input type="radio" name="goal" value="exp" checked> ランク上げ</label>
+      <label><input type="radio" name="goal" value="unlock"> 海域解放</label>
+      <label><input type="radio" name="goal" value="pick"> 指定した海域を回る</label>
+    </div>
+    <p class="note" id="goalNote"></p>
+    <div class="cond">
+      <label class="field"><span>回る海域の数（最大）</span><select id="maxN"><option>1</option><option>2</option><option>3</option><option>4</option><option selected>5</option></select></label>
+      <label class="field"><span>次に出し直せるまで</span><select id="limit">
+        <option value="0">制限なし</option><option value="86400">1日以内</option><option value="129600">1日12時間以内</option><option value="172800" selected>2日以内</option></select></label>
+    </div>
+  </section>
+
+  <!-- 4. ルート候補 -->
+  <section class="panel" aria-labelledby="routeTitle">
+    <h2 id="routeTitle">4. ルート候補 <small id="routeNote"></small></h2>
+    <p class="status" id="routeStatus" role="status" aria-live="polite"></p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>#</th><th>順路</th><th class="r">必要な航続距離</th><th class="r">所要時間</th><th>帰還予定</th><th class="r">青燐水</th><th class="r">経験値</th><th class="r">経験値/時</th><th class="r">未探索</th></tr></thead>
+        <tbody id="routeBody"></tbody>
+      </table>
+    </div>
+    <div class="detail" id="routeDetail"></div>
+  </section>
+
+  <!-- 5. おすすめパーツ -->
+  <section class="panel" aria-labelledby="partTitle">
+    <h2 id="partTitle">5. おすすめパーツ <small>選んだルートを一番速く回れる組み合わせ</small></h2>
+    <div class="cond">
+      <label class="field"><span>探査性能の最低値</span><input id="minSv" type="number" min="0" inputmode="numeric" placeholder="指定なし"></label>
+      <label class="field"><span>収集性能の最低値</span><input id="minRt" type="number" min="0" inputmode="numeric" placeholder="指定なし"></label>
+      <label class="field"><span>運の最低値</span><input id="minFv" type="number" min="0" inputmode="numeric" placeholder="指定なし"></label>
+    </div>
+    <p class="note">入手アイテムに必要な探査・収集・運の値はゲームデータにないため、必要な場合はご自身で入れてください。</p>
+    <div id="partResult"><p class="empty">ルート候補の行を選ぶと計算します。</p></div>
+  </section>
+
+  <footer>
+    <span>非公式のファンツールです。株式会社スクウェア・エニックスとは関係ありません。</span>
+    <span>記載されている海域名・アイテム名等の著作権は © SQUARE ENIX に帰属します。</span>
+    <span>ツール本体 © 2026 Tiger_Whitemoon. All rights reserved. 無断での複製・改変・再配布・転載を禁じます。</span>
+    <span>ゲームデータ：<a href="https://v2.xivapi.com/" target="_blank" rel="noopener">XIVAPI</a> ／ 所要時間・航続距離は計算による目安です。出航前にゲーム内の表示で確かめてください。</span>
+  </footer>
+</div>
+
+<script>
+"use strict";
+const API = "https://v2.xivapi.com/api";
+const SLOT_NAMES = ["艦体", "艦尾", "艦首", "艦橋"];
+const STAT_KEYS = [["sv", "探査性能"], ["rt", "収集性能"], ["sp", "巡航速度"], ["rg", "航続距離"], ["fv", "運"]];
+const RETURN_SEC = 43200; // 帰りの固定12時間
+
+/* ===================== 保存 ===================== */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 保存できない環境では何もしない */ } },
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = n => Number(n).toLocaleString();
+function fmtDur(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return (d ? `${d}日` : "") + `${h}時間${String(m).padStart(2, "0")}分`;
+}
+function fmtArrive(sec) {
+  const t = new Date(Date.now() + sec * 1000), w = "日月火水木金土"[t.getDay()];
+  return `${t.getMonth() + 1}/${t.getDate()}(${w}) ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+}
+
+/* ===================== データ ===================== */
+let D = null; // { maps, sectors, starts, parts, ranks }
+async function api(path, params) {
+  const qs = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  let lastErr;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(`${API}/${path}?${qs}`);
+      if (res.ok) return res.json();
+      lastErr = new Error(`HTTP ${res.status}`);
+    } catch (e) { lastErr = e; }
+    await new Promise(r => setTimeout(r, 700 * (i + 1)));
+  }
+  throw lastErr;
+}
+async function rowsAll(sheet, fields) {
+  const out = []; let after = null;
+  for (let i = 0; i < 20; i++) {
+    const p = { language: "ja", limit: 500, fields };
+    if (after !== null) p.after = after;
+    const d = await api(`sheet/${sheet}`, p);
+    out.push(...d.rows);
+    if (d.rows.length < 500) break;
+    after = d.rows[d.rows.length - 1].row_id;
+  }
+  return out;
+}
+async function loadData() {
+  const ver = (await api("version", {})).versions.at(-1).key;
+  const cached = store.get("srp.data", null);
+  if (cached && cached.ver === ver) return cached;
+  const [exp, maps, parts, ranks, items] = await Promise.all([
+    rowsAll("SubmarineExploration", "Destination,Location,Map@as(raw),RankReq,StartingPoint,SurveyDistance,SurveyDurationmin,CeruleumTankReq,ExpReward,X,Y,Z"),
+    rowsAll("SubmarineMap", "Name"),
+    rowsAll("SubmarinePart", "Class,Slot,Rank,Components,Surveillance,Retrieval,Speed,Range,Favor"),
+    rowsAll("SubmarineRank", "Capacity,ExpToNext,SurveillanceBonus,RetrievalBonus,SpeedBonus,RangeBonus,FavorBonus"),
+    api("search", { sheets: "Item", language: "ja", limit: 200, fields: "Name,AdditionalData@as(raw)", query: "+ItemUICategory>=101 +ItemUICategory<=104" }),
+  ]);
+  const partName = new Map(items.results.map(r => [r.fields["AdditionalData@as(raw)"], r.fields.Name]));
+  const data = { ver, maps: [], sectors: [], starts: {}, parts: [], ranks: {} };
+  for (const r of exp) {
+    const f = r.fields, m = f["Map@as(raw)"];
+    if (!m) continue;
+    if (f.StartingPoint) { data.starts[m] = { x: f.X, y: f.Y, z: f.Z }; continue; }
+    if (!f.Destination) continue;
+    data.sectors.push({ id: r.row_id, map: m, loc: f.Location, name: f.Destination.replace(/^\S+[\s　]+/, ""), rank: f.RankReq,
+      dist: f.SurveyDistance, dur: f.SurveyDurationmin, fuel: f.CeruleumTankReq, exp: f.ExpReward, x: f.X, y: f.Y, z: f.Z });
+  }
+  data.maps = maps.filter(r => r.fields.Name && data.starts[r.row_id]).map(r => ({ id: r.row_id, name: r.fields.Name }));
+  data.parts = parts.filter(r => partName.has(r.row_id)).map(r => {
+    const f = r.fields;
+    return { id: r.row_id, name: partName.get(r.row_id), slot: f.Slot, rank: f.Rank, comp: f.Components,
+      sv: f.Surveillance, rt: f.Retrieval, sp: f.Speed, rg: f.Range, fv: f.Favor };
+  });
+  for (const r of ranks) {
+    const f = r.fields;
+    if (!f.Capacity) continue;
+    data.ranks[r.row_id] = { cap: f.Capacity, next: f.ExpToNext, sv: f.SurveillanceBonus, rt: f.RetrievalBonus, sp: f.SpeedBonus, rg: f.RangeBonus, fv: f.FavorBonus };
+  }
+  store.set("srp.data", data);
+  return data;
+}
+
+/* ===================== 計算 ===================== */
+const maxRank = () => Math.max(...Object.keys(D.ranks).map(Number));
+function stats(sub) {
+  const rk = D.ranks[sub.rank] || D.ranks[1];
+  const s = { sv: rk.sv, rt: rk.rt, sp: rk.sp, rg: rk.rg, fv: rk.fv, comp: 0, cap: rk.cap };
+  for (const pid of sub.parts) {
+    const p = D.parts.find(x => x.id === pid);
+    if (!p) continue;
+    for (const k of ["sv", "rt", "sp", "rg", "fv"]) s[k] += p[k];
+    s.comp += p.comp;
+  }
+  return s;
+}
+const dist3 = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2);
+const legRange = (a, b) => Math.floor(dist3(a, b) * 0.035) + b.dist;
+const legTime = (a, b, sp) => Math.floor(dist3(a, b) * 3990 / (sp * 100) * 60) + Math.floor(b.dur * 7000 / (sp * 100) * 60);
+function routeInfo(mapId, seq, sp) {
+  let prev = D.starts[mapId], range = 0, time = RETURN_SEC, fuel = 0, exp = 0;
+  const legs = [];
+  for (const s of seq) {
+    const lr = legRange(prev, s), lt = legTime(prev, s, sp);
+    legs.push({ s, range: lr, time: lt });
+    range += lr; time += lt; fuel += s.fuel; exp += s.exp; prev = s;
+  }
+  return { seq, range, time, fuel, exp, legs };
+}
+function rankAfter(rank, expNow, gain) {
+  let r = rank, e = expNow + gain;
+  const top = maxRank();
+  while (r < top && D.ranks[r] && e >= D.ranks[r].next) { e -= D.ranks[r].next; r++; }
+  return { rank: r, exp: e };
+}
+
+// ルートの列挙：行ける海域から1〜maxN か所を選び、組み合わせごとに一番速い順番を残す
+function searchRoutes(mapId, cands, maxN, rangeMax, sp, required) {
+  const n = cands.length, start = D.starts[mapId];
+  const R0 = cands.map(c => legRange(start, c)), T0 = cands.map(c => legTime(start, c, sp));
+  const R = cands.map(a => cands.map(b => legRange(a, b))), T = cands.map(a => cands.map(b => legTime(a, b, sp)));
+  const reqMask = required.reduce((m, i) => m | (1 << i), 0);
+  const best = new Map(); // mask -> { order, range, time }
+  const order = [];
+  function dfs(last, mask, range, time) {
+    if (order.length && (mask & reqMask) === reqMask) {
+      const b = best.get(mask);
+      if (!b || time < b.time) best.set(mask, { order: order.slice(), range, time });
+    }
+    if (order.length === maxN) return;
+    for (let i = 0; i < n; i++) {
+      if (mask & (1 << i)) continue;
+      const r = range + (last < 0 ? R0[i] : R[last][i]);
+      if (r > rangeMax) continue;
+      order.push(i);
+      dfs(i, mask | (1 << i), r, time + (last < 0 ? T0[i] : T[last][i]));
+      order.pop();
+    }
+  }
+  dfs(-1, 0, 0, RETURN_SEC);
+  return [...best.values()].map(b => routeInfo(mapId, b.order.map(i => cands[i]), sp));
+}
+
+/* ===================== 状態 ===================== */
+const subs = store.get("srp.subs", null) || [1, 2, 3, 4].map(i => ({ name: `${i}号`, rank: 1, exp: 0, parts: [] }));
+let cur = 0, mapCur = 1;
+const sectorState = store.get("srp.sectors", {}); // id -> 0/1/2
+const settings = Object.assign({ goal: "exp", maxN: 5, limit: 172800, pick: [] }, store.get("srp.settings", {}));
+let routes = [], selRoute = null;
+const saveSubs = () => store.set("srp.subs", subs);
+const saveSettings = () => store.set("srp.settings", settings);
+
+/* ===================== 潜水艦 ===================== */
+function defaultParts(rank) { // ランクで付けられる中で一番新しい級
+  return [0, 1, 2, 3].map(slot => D.parts.filter(p => p.slot === slot && p.rank <= rank).sort((a, b) => b.rank - a.rank || a.id - b.id)[0]?.id);
+}
+function renderSubTabs() {
+  $("subTabs").innerHTML = subs.map((s, i) => `<button type="button" role="tab" aria-selected="${i === cur}" data-sub="${i}">${esc(s.name || `${i + 1}号`)}</button>`).join("");
+}
+function renderSub() {
+  const s = subs[cur];
+  $("subName").value = s.name; $("subRank").value = s.rank; $("subExp").value = s.exp || "";
+  if (!s.parts.length) s.parts = defaultParts(s.rank);
+  $("partSelects").innerHTML = SLOT_NAMES.map((nm, slot) => {
+    const opts = D.parts.filter(p => p.slot === slot).sort((a, b) => a.rank - b.rank || a.id - b.id)
+      .map(p => `<option value="${p.id}" ${p.rank > s.rank ? "disabled" : ""} ${p.id === s.parts[slot] ? "selected" : ""}>${esc(p.name)}（R${p.rank}・容量${p.comp}）</option>`).join("");
+    return `<label class="field"><span>${nm}</span><select data-slot="${slot}">${opts}</select></label>`;
+  }).join("");
+  const st = stats(s);
+  $("subStats").innerHTML = STAT_KEYS.map(([k, l]) => `<div><dt>${l}</dt><dd>${st[k]}</dd></div>`).join("") +
+    `<div class="${st.comp > st.cap ? "over" : ""}"><dt>パーツ容量</dt><dd>${st.comp} / ${st.cap}</dd></div>`;
+  renderSubTabs();
+}
+$("subTabs").addEventListener("click", e => { const b = e.target.closest("[data-sub]"); if (b) { cur = +b.dataset.sub; renderSub(); renderSectors(); compute(); } });
+$("subName").addEventListener("input", e => { subs[cur].name = e.target.value; saveSubs(); renderSubTabs(); });
+$("subRank").addEventListener("change", e => {
+  const s = subs[cur]; s.rank = Math.min(maxRank(), Math.max(1, Math.floor(+e.target.value || 1)));
+  s.parts = s.parts.map((pid, slot) => { const p = D.parts.find(x => x.id === pid); return p && p.rank <= s.rank ? pid : defaultParts(s.rank)[slot]; });
+  saveSubs(); renderSub(); renderSectors(); compute();
+});
+$("subExp").addEventListener("input", e => { subs[cur].exp = Math.max(0, Math.floor(+e.target.value || 0)); saveSubs(); if (selRoute) renderDetail(); });
+$("partSelects").addEventListener("change", e => {
+  const slot = e.target.dataset.slot; if (slot === undefined) return;
+  subs[cur].parts[slot] = +e.target.value; saveSubs(); renderSub(); compute();
+});
+
+/* ===================== 海域 ===================== */
+function renderMapTabs() {
+  $("mapTabs").innerHTML = D.maps.map(m => {
+    const mins = Math.min(...D.sectors.filter(s => s.map === m.id).map(s => s.rank));
+    return `<button type="button" role="tab" aria-selected="${m.id === mapCur}" data-map="${m.id}">${esc(m.name)} <small class="num">R${mins}〜</small></button>`;
+  }).join("");
+}
+function renderSectors() {
+  const rank = subs[cur].rank, pick = new Set(settings.pick);
+  $("sectors").innerHTML = D.sectors.filter(s => s.map === mapCur).map(s => {
+    const st = sectorState[s.id] || 0, locked = s.rank > rank;
+    return `<button type="button" class="sector${locked ? " locked" : ""}${pick.has(s.id) && settings.goal === "pick" ? " pick" : ""}" data-sector="${s.id}" data-state="${st}"
+      title="${esc(s.loc + " " + s.name)}：必要ランク${s.rank}、探索距離${s.dist}、探索時間${s.dur}分、経験値${fmt(s.exp)}、青燐水${s.fuel}">
+      <span class="loc">${esc(s.loc)}</span><span class="nm">${esc(s.name)}</span><span class="mt">R${s.rank}・距${s.dist}・${fmt(s.exp)}</span></button>`;
+  }).join("");
+}
+$("mapTabs").addEventListener("click", e => { const b = e.target.closest("[data-map]"); if (b) { mapCur = +b.dataset.map; settings.pick = []; saveSettings(); renderMapTabs(); renderSectors(); compute(); } });
+$("sectors").addEventListener("click", e => {
+  const b = e.target.closest("[data-sector]"); if (!b) return;
+  const id = +b.dataset.sector, s = D.sectors.find(x => x.id === id);
+  if (settings.goal === "pick") {
+    if ((sectorState[id] || 0) === 0 || s.rank > subs[cur].rank) return;
+    const i = settings.pick.indexOf(id);
+    if (i >= 0) settings.pick.splice(i, 1); else if (settings.pick.length < 5) settings.pick.push(id);
+    saveSettings();
+  } else {
+    sectorState[id] = ((sectorState[id] || 0) + 1) % 3;
+    store.set("srp.sectors", sectorState);
+  }
+  renderSectors(); compute();
+});
+$("markAllDone").addEventListener("click", () => { D.sectors.filter(s => s.map === mapCur).forEach(s => { sectorState[s.id] = 2; }); store.set("srp.sectors", sectorState); renderSectors(); compute(); });
+$("markReset").addEventListener("click", () => { D.sectors.filter(s => s.map === mapCur).forEach(s => { delete sectorState[s.id]; }); store.set("srp.sectors", sectorState); renderSectors(); compute(); });
+
+/* ===================== 目的 ===================== */
+function renderGoal() {
+  document.querySelectorAll("input[name=goal]").forEach(r => { r.checked = r.value === settings.goal; });
+  $("maxN").value = settings.maxN; $("limit").value = settings.limit;
+  $("goalNote").textContent = {
+    exp: "1時間あたりの経験値が多い順に並べます。",
+    unlock: "まだ探索していない「行ける」海域を多く回る順に並べます。新しい海域を解放したいときに。",
+    pick: `海域を押して、回りたい海域を選んでください（最大5か所、選択中：${settings.pick.length}か所）。選んだ海域をすべて回る順番の中から、速い順に並べます。`,
+  }[settings.goal];
+}
+document.querySelectorAll("input[name=goal]").forEach(r => r.addEventListener("change", () => { settings.goal = r.value; saveSettings(); renderGoal(); renderSectors(); compute(); }));
+$("maxN").addEventListener("change", e => { settings.maxN = +e.target.value; saveSettings(); compute(); });
+$("limit").addEventListener("change", e => { settings.limit = +e.target.value; saveSettings(); compute(); });
+
+/* ===================== ルート候補 ===================== */
+function compute() {
+  const s = subs[cur], st = stats(s);
+  routes = []; selRoute = null;
+  const cands = D.sectors.filter(x => x.map === mapCur && (sectorState[x.id] || 0) > 0 && x.rank <= s.rank);
+  const status = $("routeStatus");
+  $("routeNote").textContent = `${esc(s.name)}・航続距離 ${st.rg}・巡航速度 ${st.sp}`;
+  if (st.comp > st.cap) { status.textContent = "パーツ容量が上限を超えています。パーツを替えてください。"; status.classList.add("error"); renderRoutes(); return; }
+  if (!cands.length) { status.textContent = "この海に「行ける」海域がありません。2. 海域で、ゲーム内で出航先に選べる海域を押してください。"; status.classList.remove("error"); renderRoutes(); return; }
+  if (st.sp <= 0) { status.textContent = "巡航速度が0以下のため計算できません。"; status.classList.add("error"); renderRoutes(); return; }
+  let required = [];
+  if (settings.goal === "pick") {
+    required = settings.pick.map(id => cands.findIndex(c => c.id === id)).filter(i => i >= 0);
+    if (!required.length) { status.textContent = "回りたい海域を選んでください（「行ける」か「探索済み」の海域を押します）。"; status.classList.remove("error"); renderRoutes(); return; }
+  }
+  const t0 = performance.now();
+  const maxN = settings.goal === "pick" ? required.length : settings.maxN;
+  const candIdx = settings.goal === "pick" ? required.map(i => cands[i]) : cands;
+  const req = settings.goal === "pick" ? candIdx.map((_, i) => i) : [];
+  let list = searchRoutes(mapCur, candIdx, maxN, st.rg, st.sp, req);
+  const total = list.length;
+  if (settings.limit > 0) list = list.filter(r => r.time <= settings.limit);
+  list.forEach(r => { r.unexplored = r.seq.filter(x => (sectorState[x.id] || 0) === 1).length; r.rate = r.exp / (r.time / 3600); });
+  const sorters = {
+    exp: (a, b) => b.rate - a.rate || a.fuel - b.fuel,
+    unlock: (a, b) => b.unexplored - a.unexplored || a.time - b.time,
+    pick: (a, b) => a.time - b.time || a.fuel - b.fuel,
+  };
+  if (settings.goal === "unlock") list = list.filter(r => r.unexplored > 0);
+  list.sort(sorters[settings.goal]);
+  routes = list.slice(0, 20);
+  status.classList.remove("error");
+  status.textContent = routes.length
+    ? `${fmt(total)}通りの組み合わせから計算しました（${Math.round(performance.now() - t0)}ミリ秒）。行を押すと詳細とおすすめパーツを表示します。`
+    : (settings.goal === "unlock" ? "未探索の「行ける」海域を含むルートがありません。航続距離か、出し直せるまでの時間を見直してください。"
+      : settings.goal === "pick" ? "選んだ海域を回るには航続距離が足りないか、時間の条件を超えます。おすすめパーツで航続距離を上げられるか確かめてください。"
+      : "条件に合うルートがありません。航続距離か、出し直せるまでの時間を見直してください。");
+  if (!routes.length && settings.goal === "pick") { // 航続距離を無視して順路だけ出し、パーツ提案に回す
+    const any = searchRoutes(mapCur, candIdx, maxN, 1e9, st.sp, req).sort((a, b) => a.time - b.time);
+    if (any.length) { routes = [any[0]]; routes[0].tooFar = true; routes[0].unexplored = 0; routes[0].rate = routes[0].exp / (routes[0].time / 3600); }
+  }
+  renderRoutes();
+  if (routes.length) selectRoute(0);
+  else { $("routeDetail").innerHTML = ""; $("partResult").innerHTML = `<p class="empty">ルート候補の行を選ぶと計算します。</p>`; }
+}
+function renderRoutes() {
+  $("routeBody").innerHTML = routes.length ? routes.map((r, i) => `<tr data-i="${i}" class="${selRoute === r ? "sel" : ""}">
+      <td class="num">${i + 1}</td><td class="route">${r.seq.map(x => esc(x.loc)).join("→")}${r.tooFar ? ` <span class="tag" style="color:var(--warn);background:var(--warn-soft)">航続距離不足</span>` : ""}</td>
+      <td class="r num">${r.range}</td><td class="r num">${fmtDur(r.time)}</td><td class="num">${fmtArrive(r.time)}</td>
+      <td class="r num">${r.fuel}</td><td class="r num">${fmt(r.exp)}</td><td class="r num">${fmt(Math.round(r.rate))}</td><td class="r num">${r.unexplored || ""}</td></tr>`).join("")
+    : `<tr><td colspan="9" class="empty">候補はありません。</td></tr>`;
+}
+$("routeBody").addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (tr) selectRoute(+tr.dataset.i); });
+function selectRoute(i) { selRoute = routes[i]; renderRoutes(); renderDetail(); renderParts(); }
+function renderDetail() {
+  const r = selRoute; if (!r) return;
+  const s = subs[cur], after = rankAfter(s.rank, s.exp || 0, r.exp);
+  $("routeDetail").innerHTML = `<h3>${r.seq.map(x => esc(x.loc)).join("→")} の詳細</h3>
+    <div class="table-wrap"><table style="min-width:560px"><thead><tr><th>区間</th><th>海域</th><th class="r">航続距離</th><th class="r">移動＋探索の時間</th><th class="r">経験値</th></tr></thead><tbody>
+    ${r.legs.map((l, i) => `<tr><td class="num">${i === 0 ? "出発" : esc(r.legs[i - 1].s.loc)} → ${esc(l.s.loc)}</td><td>${esc(l.s.name)}${(sectorState[l.s.id] || 0) === 1 ? ` <span class="tag">未探索</span>` : ""}</td>
+      <td class="r num">${l.range}</td><td class="r num">${fmtDur(l.time)}</td><td class="r num">${fmt(l.s.exp)}</td></tr>`).join("")}
+    <tr><td>帰還</td><td>（固定）</td><td class="r num">―</td><td class="r num">${fmtDur(RETURN_SEC)}</td><td></td></tr></tbody></table></div>
+    <p class="note">合計：航続距離 ${r.range}（潜水艦は ${stats(s).rg}）・所要時間 ${fmtDur(r.time)}・帰還予定 ${fmtArrive(r.time)}・青燐水 ${r.fuel}・経験値 ${fmt(r.exp)}
+    ・帰還後のランク <b>${after.rank}</b>${after.rank > s.rank ? `（+${after.rank - s.rank}）` : ""}${D.ranks[after.rank]?.next && after.rank < maxRank() ? `、次まであと ${fmt(D.ranks[after.rank].next - after.exp)}` : ""}</p>`;
+}
+
+/* ===================== おすすめパーツ ===================== */
+function renderParts() {
+  const r = selRoute, box = $("partResult");
+  if (!r) { box.innerHTML = `<p class="empty">ルート候補の行を選ぶと計算します。</p>`; return; }
+  const s = subs[cur], rk = D.ranks[s.rank], curSt = stats(s);
+  const mins = { sv: +$("minSv").value || 0, rt: +$("minRt").value || 0, fv: +$("minFv").value || 0 };
+  const bySlot = [0, 1, 2, 3].map(slot => D.parts.filter(p => p.slot === slot && p.rank <= s.rank));
+  const res = [];
+  for (const a of bySlot[0]) for (const b of bySlot[1]) for (const c of bySlot[2]) for (const d of bySlot[3]) {
+    const comp = a.comp + b.comp + c.comp + d.comp;
+    if (comp > rk.cap) continue;
+    const st = { sv: rk.sv + a.sv + b.sv + c.sv + d.sv, rt: rk.rt + a.rt + b.rt + c.rt + d.rt, sp: rk.sp + a.sp + b.sp + c.sp + d.sp, rg: rk.rg + a.rg + b.rg + c.rg + d.rg, fv: rk.fv + a.fv + b.fv + c.fv + d.fv };
+    if (st.rg < r.range || st.sp <= 0 || st.sv < mins.sv || st.rt < mins.rt || st.fv < mins.fv) continue;
+    res.push({ parts: [a, b, c, d], st, comp, time: routeInfo(mapCur, r.seq, st.sp).time });
+  }
+  res.sort((x, y) => x.time - y.time || (y.st.sv + y.st.rt + y.st.fv) - (x.st.sv + x.st.rt + x.st.fv));
+  const curTime = curSt.rg >= r.range && curSt.sp > 0 ? routeInfo(mapCur, r.seq, curSt.sp).time : null;
+  if (!res.length) { box.innerHTML = `<p class="empty warn">このランクで付けられるパーツでは、このルート（航続距離 ${r.range}）を条件どおりに回れません。</p>`; return; }
+  const top = res.slice(0, 5);
+  box.innerHTML = `<p class="note">今の構成：${curTime ? `所要時間 ${fmtDur(curTime)}` : `<span class="warn">航続距離が足りず出航できません</span>`}（巡航速度 ${curSt.sp}・航続距離 ${curSt.rg}）</p>
+    <div class="table-wrap"><table><thead><tr><th>#</th>${SLOT_NAMES.map(n => `<th>${n}</th>`).join("")}<th class="r">所要時間</th><th class="r">今との差</th>${STAT_KEYS.map(([, l]) => `<th class="r">${l.replace("性能", "")}</th>`).join("")}<th class="r">容量</th><th></th></tr></thead><tbody>
+    ${top.map((x, i) => `<tr><td class="num">${i + 1}</td>${x.parts.map((p, slot) => `<td${p.id === s.parts[slot] ? "" : ` style="font-weight:700"`}>${esc(p.name.replace(SLOT_NAMES[slot], ""))}</td>`).join("")}
+      <td class="r num">${fmtDur(x.time)}</td><td class="r num">${curTime === null ? "―" : curTime > x.time ? `<span class="better">−${fmtDur(curTime - x.time)}</span>` : curTime < x.time ? `+${fmtDur(x.time - curTime)}` : "±0"}</td>
+      ${STAT_KEYS.map(([k]) => `<td class="r num">${x.st[k]}</td>`).join("")}<td class="r num">${x.comp}/${rk.cap}</td>
+      <td><button class="btn small" type="button" data-apply="${i}">この構成にする</button></td></tr>`).join("")}</tbody></table></div>
+    <p class="note">太字は今の構成から替わるパーツです。${fmt(res.length)}通りの組み合わせが条件を満たしました。</p>`;
+  box.dataset.top = JSON.stringify(top.map(x => x.parts.map(p => p.id)));
+}
+$("partResult").addEventListener("click", e => {
+  const b = e.target.closest("[data-apply]"); if (!b) return;
+  const top = JSON.parse($("partResult").dataset.top || "[]");
+  const keep = selRoute ? selRoute.seq.map(x => x.id).join(",") : null;
+  subs[cur].parts = top[+b.dataset.apply]; saveSubs(); renderSub(); compute();
+  const i = routes.findIndex(r => r.seq.map(x => x.id).join(",") === keep);
+  if (i >= 0) selectRoute(i);
+});
+for (const id of ["minSv", "minRt", "minFv"]) $(id).addEventListener("input", () => { settings[id] = $(id).value; saveSettings(); renderParts(); });
+
+/* ===================== 起動 ===================== */
+(async function init() {
+  try { D = await loadData(); }
+  catch (err) { $("loadStatus").textContent = `データを読み込めませんでした（${err.message}）。時間をおいてページを再読み込みしてください。`; $("loadStatus").classList.add("error"); return; }
+  $("loadStatus").textContent = `海域 ${D.sectors.length} か所・パーツ ${D.parts.length} 種類のデータを読み込みました。`;
+  for (const id of ["minSv", "minRt", "minFv"]) $(id).value = settings[id] || "";
+  mapCur = D.maps[0].id;
+  renderSub(); renderMapTabs(); renderSectors(); renderGoal(); compute();
+})();
+</script>
+</body>
+</html>
