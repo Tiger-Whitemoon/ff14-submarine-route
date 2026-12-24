@@ -330,7 +330,7 @@ function rankAfter(rank, expNow, gain) {
 }
 
 // ルートの列挙：行ける海域から1〜maxN か所を選び、組み合わせごとに一番速い順番を残す
-function searchRoutes(mapId, cands, maxN, rangeMax, sp, required) {
+function searchRoutes(mapId, cands, maxN, rangeMax, sp, required, timeMax = 0) {
   const n = cands.length, start = D.starts[mapId];
   const R0 = cands.map(c => legRange(start, c)), T0 = cands.map(c => legTime(start, c, sp));
   const R = cands.map(a => cands.map(b => legRange(a, b))), T = cands.map(a => cands.map(b => legTime(a, b, sp)));
@@ -347,8 +347,10 @@ function searchRoutes(mapId, cands, maxN, rangeMax, sp, required) {
       if (mask & (1 << i)) continue;
       const r = range + (last < 0 ? R0[i] : R[last][i]);
       if (r > rangeMax) continue;
+      const t = time + (last < 0 ? T0[i] : T[last][i]);
+      if (timeMax > 0 && t > timeMax) continue; // 各区間の時間は正なので、超えた先も必ず超える
       order.push(i);
-      dfs(i, mask | (1 << i), r, time + (last < 0 ? T0[i] : T[last][i]));
+      dfs(i, mask | (1 << i), r, t);
       order.pop();
     }
   }
@@ -415,7 +417,7 @@ function renderSectors() {
       <span class="loc">${esc(s.loc)}</span><span class="nm">${esc(s.name)}</span><span class="mt">R${s.rank}・距${s.dist}・${fmt(s.exp)}</span></button>`;
   }).join("");
 }
-$("mapTabs").addEventListener("click", e => { const b = e.target.closest("[data-map]"); if (b) { mapCur = +b.dataset.map; settings.pick = []; saveSettings(); renderMapTabs(); renderSectors(); compute(); } });
+$("mapTabs").addEventListener("click", e => { const b = e.target.closest("[data-map]"); if (b) { mapCur = +b.dataset.map; settings.map = mapCur; settings.pick = []; saveSettings(); renderMapTabs(); renderSectors(); compute(); } });
 $("sectors").addEventListener("click", e => {
   const b = e.target.closest("[data-sector]"); if (!b) return;
   const id = +b.dataset.sector, s = D.sectors.find(x => x.id === id);
@@ -423,7 +425,7 @@ $("sectors").addEventListener("click", e => {
     if ((sectorState[id] || 0) === 0 || s.rank > subs[cur].rank) return;
     const i = settings.pick.indexOf(id);
     if (i >= 0) settings.pick.splice(i, 1); else if (settings.pick.length < 5) settings.pick.push(id);
-    saveSettings();
+    saveSettings(); renderGoal();
   } else {
     sectorState[id] = ((sectorState[id] || 0) + 1) % 3;
     store.set("srp.sectors", sectorState);
@@ -453,7 +455,7 @@ function compute() {
   routes = []; selRoute = null;
   const cands = D.sectors.filter(x => x.map === mapCur && (sectorState[x.id] || 0) > 0 && x.rank <= s.rank);
   const status = $("routeStatus");
-  $("routeNote").textContent = `${esc(s.name)}・航続距離 ${st.rg}・巡航速度 ${st.sp}`;
+  $("routeNote").textContent = `${s.name}・航続距離 ${st.rg}・巡航速度 ${st.sp}`;
   if (st.comp > st.cap) { status.textContent = "パーツ容量が上限を超えています。パーツを替えてください。"; status.classList.add("error"); renderRoutes(); return; }
   if (!cands.length) { status.textContent = "この海に「行ける」海域がありません。2. 海域で、ゲーム内で出航先に選べる海域を押してください。"; status.classList.remove("error"); renderRoutes(); return; }
   if (st.sp <= 0) { status.textContent = "巡航速度が0以下のため計算できません。"; status.classList.add("error"); renderRoutes(); return; }
@@ -466,9 +468,8 @@ function compute() {
   const maxN = settings.goal === "pick" ? required.length : settings.maxN;
   const candIdx = settings.goal === "pick" ? required.map(i => cands[i]) : cands;
   const req = settings.goal === "pick" ? candIdx.map((_, i) => i) : [];
-  let list = searchRoutes(mapCur, candIdx, maxN, st.rg, st.sp, req);
+  let list = searchRoutes(mapCur, candIdx, maxN, st.rg, st.sp, req, settings.limit);
   const total = list.length;
-  if (settings.limit > 0) list = list.filter(r => r.time <= settings.limit);
   list.forEach(r => { r.unexplored = r.seq.filter(x => (sectorState[x.id] || 0) === 1).length; r.rate = r.exp / (r.time / 3600); });
   const sorters = {
     exp: (a, b) => b.rate - a.rate || a.fuel - b.fuel,
@@ -557,7 +558,7 @@ for (const id of ["minSv", "minRt", "minFv"]) $(id).addEventListener("input", ()
   catch (err) { $("loadStatus").textContent = `データを読み込めませんでした（${err.message}）。時間をおいてページを再読み込みしてください。`; $("loadStatus").classList.add("error"); return; }
   $("loadStatus").textContent = `海域 ${D.sectors.length} か所・パーツ ${D.parts.length} 種類のデータを読み込みました。`;
   for (const id of ["minSv", "minRt", "minFv"]) $(id).value = settings[id] || "";
-  mapCur = D.maps[0].id;
+  mapCur = D.maps.some(m => m.id === settings.map) ? settings.map : D.maps[0].id;
   renderSub(); renderMapTabs(); renderSectors(); renderGoal(); compute();
 })();
 </script>
