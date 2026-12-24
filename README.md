@@ -2,7 +2,7 @@
 
 FINAL FANTASY XIV の潜水艦向け非公式Webツールです。潜水艦のランク・パーツと解放した海域を入れると、目的に合う航路と、替えると速くなるパーツの組み合わせを計算します。
 
-**公開ページ：** https://tiger-whitemoon.github.io/ff14-submarine-route/
+**公開ページ：** https://ff14-craft.com/submarine-route/
 
 ## 主な機能
 

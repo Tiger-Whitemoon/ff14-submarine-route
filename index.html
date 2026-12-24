@@ -3,15 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="canonical" href="https://ff14-craft.com/submarine-route/">
+<script>
+/* 旧URL（GitHub Pages）から新URL（ff14-craft.com）への自動移動と、保存データの引き継ぎ */
+(function () {
+  var NEW_ORIGIN = "https://ff14-craft.com";
+  var KEYS = ["srp.subs", "srp.sectors", "srp.settings"];  // 引き継ぐ保存データ（ゲームデータのキャッシュ srp.data は除く）
+  var MARK = "#migrate=";
+  var onOldSite = /\.github\.io$/.test(location.hostname);
+  if (onOldSite) {
+    var hash = "";
+    try {
+      var data = {}, found = false;
+      for (var i = 0; i < KEYS.length; i++) {
+        var v = localStorage.getItem(KEYS[i]);
+        if (v !== null) { data[KEYS[i]] = v; found = true; }
+      }
+      if (found) {
+        hash = MARK + btoa(unescape(encodeURIComponent(JSON.stringify(data))))
+          .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      }
+    } catch (e) { /* 保存データが読めない環境では、データなしで移動する */ }
+    // 旧URLのパス（/ff14-…/）から先頭の「ff14-」を取り除いた新しいパスへ移動する
+    location.replace(NEW_ORIGIN + location.pathname.replace(/^\/ff14-/, "/") + location.search + hash);
+    return;
+  }
+  if (location.hash.indexOf(MARK) !== 0) return;
+  try {
+    var s = location.hash.slice(MARK.length).replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    var obj = JSON.parse(decodeURIComponent(escape(atob(s))));
+    for (var j = 0; j < KEYS.length; j++) {
+      var k = KEYS[j];
+      // 新しいURLにまだデータがない項目だけ取り込む（新しいURLで使い始めたデータは上書きしない）
+      if (typeof obj[k] !== "string" || localStorage.getItem(k) !== null) continue;
+      try { JSON.parse(obj[k]); localStorage.setItem(k, obj[k]); } catch (e) { /* 壊れたデータは無視 */ }
+    }
+  } catch (e) { /* 引き継ぎに失敗しても、通常どおり表示する */ }
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+})();
+</script>
 <title>潜水艦ルートプランナー</title>
 <meta name="description" content="FF14の潜水艦のランク・パーツ・解放した海域から、目的に合う航路とおすすめパーツを計算する非公式ツール">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="FF14 クラフト支援ツール（非公式）">
 <meta property="og:locale" content="ja_JP">
-<meta property="og:url" content="https://tiger-whitemoon.github.io/ff14-submarine-route/">
+<meta property="og:url" content="https://ff14-craft.com/submarine-route/">
 <meta property="og:title" content="潜水艦ルートプランナー（FF14 非公式ツール）">
 <meta property="og:description" content="潜水艦のランク・パーツと解放した海域を入れるだけ。ランク上げ・海域解放・指定した海域を回る、の目的に合う航路と、所要時間・帰還予定・経験値、替えると速くなるパーツの組み合わせを計算します。">
-<meta property="og:image" content="https://tiger-whitemoon.github.io/ff14-submarine-route/ogp.png">
+<meta property="og:image" content="https://ff14-craft.com/submarine-route/ogp.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="潜水艦ルートプランナーの画面">

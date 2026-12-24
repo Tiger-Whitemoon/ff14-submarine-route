@@ -1,0 +1,54 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS || secrets.DEPLOY_KNOWN_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          # 秘密鍵（Windowsでコピーしたときに混ざる改行コードを取り除く）
+          printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          # 接続先（前後の空白・改行を取り除く）
+          HOST=$(printf '%s' "$DEPLOY_HOST" | tr -d '[:space:]')
+          echo "DEPLOY_HOST_CLEAN=$HOST" >> "$GITHUB_ENV"
+
+          # 登録した指紋から鍵の部分だけを取り出し、接続先と組み合わせて known_hosts を作る
+          KEY=$(printf '%s' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' | grep -o 'ssh-ed25519 [A-Za-z0-9+/=]*' | head -n1)
+          if [ -z "$KEY" ]; then
+            echo "::error::DEPLOY_KNOWN_HOSTS に ssh-ed25519 の鍵が見つかりません"
+            # 原因調査用（公開鍵なので秘密情報は含まない。先頭の単語と長さだけ表示）
+            echo "文字数: $(printf '%s' "$DEPLOY_KNOWN_HOSTS" | wc -c)"
+            echo "行数: $(printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | wc -l)"
+            echo "各行の先頭の単語:"
+            printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' | awk '{print "  [" substr($1,1,20) "] [" substr($2,1,12) "]"}'
+            exit 1
+          fi
+          echo "$HOST $KEY" > ~/.ssh/known_hosts
+
+          # 確認用: 登録した指紋とサーバーの実際の指紋を表示（一致していればOK）
+          echo "登録した指紋:     $(ssh-keygen -lf ~/.ssh/known_hosts | awk '{print $2}')"
+          echo "サーバーの指紋:   $(ssh-keyscan -t ed25519 "$HOST" 2>/dev/null | ssh-keygen -lf - | awk '{print $2}')"
+
+      - name: Upload files
+        run: |
+          # 送り先フォルダ名 = リポジトリ名から先頭の「ff14-」を除いたもの（例: ff14-craft-list → craft-list）
+          TARGET="${{ github.event.repository.name }}"
+          TARGET="${TARGET#ff14-}"
+          rsync -rltvz --delete \
+            --exclude='.git' --exclude='.github' \
+            -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes" \
+            ./ "deploy@${DEPLOY_HOST_CLEAN}:/var/www/${TARGET}/"
